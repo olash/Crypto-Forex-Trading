@@ -29,8 +29,11 @@ def execute_trade_task(user_id: str, exchange: str, symbol: str, side: str, risk
     except ValueError as e:
         return {"status": "Aborted", "reason": str(e)}
 
-    # 3. PRE-FLIGHT BALANCE CHECK
-    has_funds = adapter.check_margin_available(risk_usd)
+    # 3. Calculate exact position size first
+    amount = adapter.calculate_position_size(symbol, risk_usd)
+
+    # 4. PRE-FLIGHT BALANCE CHECK with dynamic requirements
+    has_funds = adapter.check_margin_available(symbol, amount)
     if not has_funds:
         print(f"[Worker] Pre-Flight Check FAILED for {user_id}: Insufficient Funds.")
         
@@ -39,7 +42,7 @@ def execute_trade_task(user_id: str, exchange: str, symbol: str, side: str, risk
             "user_id": user_id,
             "symbol": symbol,
             "side": side,
-            "amount": 0,
+            "amount": amount,
             "price": 0,
             "status": "Insufficient Funds"
         }
@@ -50,8 +53,7 @@ def execute_trade_task(user_id: str, exchange: str, symbol: str, side: str, risk
             
         return {"status": "Failed", "reason": "Insufficient Funds"}
 
-    # 4. If funds are good, calculate size and execute market order
-    amount = adapter.calculate_position_size(symbol, risk_usd)
+    # 5. If funds are good, execute market order
     result = adapter.execute_market_order(symbol, side, amount)
     
     # 5. Insert execution log to Supabase

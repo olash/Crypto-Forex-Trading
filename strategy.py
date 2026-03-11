@@ -10,6 +10,10 @@ def calculate_zscore(price_a: np.ndarray, price_b: np.ndarray) -> float:
     if len(price_a) < 2 or len(price_b) < 2:
         return 0.0
         
+    if np.isnan(price_a).any() or np.isinf(price_a).any() or np.isnan(price_b).any() or np.isinf(price_b).any():
+        print("[Strategy] WARNING: NaN or Inf found in price arrays. Aborting Z-Score calculation.")
+        return 0.0
+        
     # Ordinary Least Squares (OLS) to find hedge ratio
     X = sm.add_constant(price_b)
     model = sm.OLS(price_a, X)

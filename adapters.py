@@ -16,7 +16,7 @@ class BaseAdapter(ABC):
         pass
 
     @abstractmethod
-    def check_margin_available(self, risk_usd: float) -> bool:
+    def check_margin_available(self, symbol: str, amount: float) -> bool:
         """Verifies if the account has enough margin/balance for the trade."""
         pass
 
@@ -57,14 +57,16 @@ class CryptoAdapter(BaseAdapter):
         # Truncate to 4 decimals for simplicity (Binance usually requires specific LOT_SIZE)
         return math.floor(fractional_tokens * 10000) / 10000
 
-    def check_margin_available(self, risk_usd: float) -> bool:
-        """Pre-flight check: ensure USDT balance >= risk_usd."""
-        print(f"[CryptoAdapter] Performing balance check for ${risk_usd}...")
+    def check_margin_available(self, symbol: str, amount: float) -> bool:
+        """Pre-flight check: ensure USDT balance >= required_margin."""
+        live_price = self.get_live_price(symbol)
+        required_margin = amount * live_price
+        print(f"[CryptoAdapter] Performing balance check for ${required_margin}...")
         if self.client:
             try:
                 # Assuming USDT is the quote/base currency for risk
                 balance_info = self.client.get_asset_balance(asset='USDT')
-                if balance_info and float(balance_info['free']) >= risk_usd:
+                if balance_info and float(balance_info['free']) >= required_margin:
                     return True
                 else:
                     return False
@@ -95,6 +97,11 @@ class CryptoAdapter(BaseAdapter):
                     "raw_response": order
                 }
             except Exception as e:
+                error_msg = str(e).lower()
+                if "429" in error_msg or "rate limit" in error_msg:
+                    return {"status": "Failed", "error": "Rate Limit Exceeded"}
+                if "api key" in error_msg or "invalid api-key" in error_msg or "unauthorized" in error_msg:
+                    return {"status": "Failed", "error": "Invalid API Key"}
                 return {"status": "Failed", "error": str(e)}
         else:
             # Mock execution
@@ -157,16 +164,18 @@ class ForexAdapter(BaseAdapter):
         units = int(risk_usd / live_price)
         return float(units)
 
-    def check_margin_available(self, risk_usd: float) -> bool:
-        """Pre-flight check: ensure Oanda Margin Available >= risk_usd."""
-        print(f"[ForexAdapter] Performing margin check for ${risk_usd}...")
+    def check_margin_available(self, symbol: str, amount: float) -> bool:
+        """Pre-flight check: ensure Oanda Margin Available >= required_margin."""
+        live_price = self.get_live_price(symbol)
+        required_margin = amount * live_price
+        print(f"[ForexAdapter] Performing margin check for ${required_margin}...")
         if self.client:
             import oandapyV20.endpoints.accounts as accounts
             try:
                 r = accounts.AccountSummary(self.account_id)
                 rv = self.client.request(r)
                 margin_avail = float(rv.get("account", {}).get("marginAvailable", 0))
-                if margin_avail >= risk_usd:
+                if margin_avail >= required_margin:
                     return True
                 return False
             except Exception as e:
@@ -202,6 +211,11 @@ class ForexAdapter(BaseAdapter):
                     "raw_response": rv
                 }
             except Exception as e:
+                error_msg = str(e).lower()
+                if "429" in error_msg or "rate limit" in error_msg:
+                    return {"status": "Failed", "error": "Rate Limit Exceeded"}
+                if "401" in error_msg or "unauthorized" in error_msg or "invalid token" in error_msg:
+                    return {"status": "Failed", "error": "Invalid API Key"}
                 return {"status": "Failed", "error": str(e)}
         else:
             # Mock execution
